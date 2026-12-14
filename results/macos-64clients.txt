@@ -1,0 +1,1 @@
+{"workload":"mixed","clients":64,"ops_per_client":10000,"operations":640000,"ops_sec":204658.34,"avg_us":285.500,"p50_us":264.000,"p95_us":542.000,"p99_us":758.000,"max_us":12629.000}

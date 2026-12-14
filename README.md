@@ -337,3 +337,50 @@ history and tags were preserved without collapsing milestones.
 The C benchmark clients build on both paths. Process profiling and the Python
 benchmark report collectors that read Linux `/proc` remain Linux-only. Preserve
 the provided Linux measurements; do not represent them as Mac performance.
+
+## Apple M2 Performance Benchmarks
+
+### Test Environment
+
+- Device: MacBook Air
+- Processor: Apple M2 (8 CPU cores)
+- RAM: 8 GB
+- OS: macOS 26.6.2
+- Network backend: POSIX poll()
+- Storage mode: In-memory
+
+### Benchmark Results
+
+| Workload | Clients | Operations/sec | Avg Latency | P99 Latency |
+|---|---:|---:|---:|---:|
+| PUT | 16 | 177,312 | 84.70 us | 213 us |
+| GET | 16 | 178,951 | 83.06 us | 205 us |
+| DELETE | 16 | 187,687 | 79.29 us | 190 us |
+| SCAN | 16 | 6,190 | 2120.19 us | 3997 us |
+| Mixed | 16 | 187,052 | 80.31 us | 203 us |
+| Mixed | 64 | 204,658 | 285.50 us | 758 us |
+
+### Memory Allocator Performance
+
+| Allocator | Time per allocation/free pair |
+|---|---:|
+| Standard malloc/free | 34.36 ns |
+| Custom memory pool | 17.43 ns |
+
+The custom memory pool achieved a 1.97x speedup
+in this microbenchmark.
+
+### macOS Verification
+
+- AddressSanitizer and UndefinedBehaviorSanitizer: Passed
+- 1,000 simultaneous connections: Passed
+- Distributed interruption stress test: Passed
+- Acknowledged PUT operations: 1,280
+- Three-node convergence time: 0.942 seconds
+
+Raw benchmark outputs are available in the results/ directory.
+
+These are measured single-run results. Repeated trials
+and operation-status validation remain necessary for
+rigorous performance comparisons.
+

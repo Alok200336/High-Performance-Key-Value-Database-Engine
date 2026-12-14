@@ -1,0 +1,1 @@
+{"workload":"delete","clients":16,"ops_per_client":10000,"operations":160000,"ops_sec":187686.81,"avg_us":79.294,"p50_us":72.000,"p95_us":146.000,"p99_us":190.000,"max_us":830.000}

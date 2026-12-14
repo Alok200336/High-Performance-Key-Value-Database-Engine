@@ -1,0 +1,1 @@
+{"workload":"put","clients":16,"ops_per_client":10000,"operations":160000,"ops_sec":177312.04,"avg_us":84.697,"p50_us":77.000,"p95_us":151.000,"p99_us":213.000,"max_us":604.000}

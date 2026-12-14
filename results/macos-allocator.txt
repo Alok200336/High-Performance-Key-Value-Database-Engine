@@ -1,0 +1,2 @@
+{"allocator":"malloc","pairs":2048000,"ns_per_pair":34.36}
+{"allocator":"pool","pairs":2048000,"ns_per_pair":17.43}

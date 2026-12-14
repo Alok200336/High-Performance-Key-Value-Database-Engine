@@ -1,0 +1,1 @@
+{"workload":"scan","clients":16,"ops_per_client":1000,"operations":16000,"ops_sec":6190.46,"avg_us":2120.189,"p50_us":1807.000,"p95_us":3770.000,"p99_us":3997.000,"max_us":5655.000}
