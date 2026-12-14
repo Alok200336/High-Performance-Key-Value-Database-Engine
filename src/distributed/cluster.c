@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
 typedef struct{uint64_t last,ack;} peer;
@@ -31,8 +32,12 @@ int cluster_validate(const cluster_config*c){
     return 0;
 }
 static int dial(const cluster_config*c){
-    struct sockaddr_in sa={.sin_family=AF_INET,.sin_port=htons((uint16_t)c->leader_port)};if(inet_pton(AF_INET,c->leader_host,&sa.sin_addr)!=1)return -1;
-    int fd=socket(AF_INET,SOCK_STREAM|SOCK_NONBLOCK|SOCK_CLOEXEC,0);if(fd<0)return -1;
+    struct sockaddr_in sa={.sin_family=AF_INET,.sin_port=htons((uint16_t)c->leader_port)};
+#ifdef __APPLE__
+    sa.sin_len=sizeof(sa);
+#endif
+    if(inet_pton(AF_INET,c->leader_host,&sa.sin_addr)!=1)return -1;
+    int fd=tcp_socket(1);if(fd<0)return -1;
     int rc=connect(fd,(struct sockaddr*)&sa,sizeof(sa));if(rc&&errno!=EINPROGRESS)goto bad;
     if(rc){struct pollfd p={fd,POLLOUT,0};if(poll(&p,1,500)<=0)goto bad;int error=0;socklen_t size=sizeof(error);if(getsockopt(fd,SOL_SOCKET,SO_ERROR,&error,&size)||error)goto bad;}
     int flags=fcntl(fd,F_GETFL);if(flags<0||fcntl(fd,F_SETFL,flags&~O_NONBLOCK)||tcp_nodelay(fd))goto bad;
@@ -41,7 +46,7 @@ static int dial(const cluster_config*c){
 bad:close(fd);return -1;
 }
 static int transfer(int fd,unsigned char*p,size_t n,int send_mode){
-    while(n){ssize_t z=send_mode?send(fd,p,n,MSG_NOSIGNAL):recv(fd,p,n,0);if(z<0&&errno==EINTR)continue;if(z<=0)return -1;p+=z;n-=(size_t)z;}return 0;
+    while(n){ssize_t z=send_mode?send(fd,p,n,DB_SEND_FLAGS):recv(fd,p,n,0);if(z<0&&errno==EINTR)continue;if(z<=0)return -1;p+=z;n-=(size_t)z;}return 0;
 }
 static int pull(db_cluster*c,int fd){
     uint64_t seq,offset;if(lsm_history_position(c->storage,&seq,&offset))return -1;

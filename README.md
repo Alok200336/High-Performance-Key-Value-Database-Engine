@@ -17,7 +17,7 @@ were unavailable in this environment. Do not deploy this on untrusted networks.
 ```mermaid
 flowchart LR
   A[CLI / C benchmark] -->|TCP binary protocol| B[Listener]
-  B -->|eventfd bounded queues| C[epoll pthread workers]
+  B -->|bounded dispatch queues| C[epoll or poll pthread workers]
   C --> D[Command dispatcher]
   D --> E[64-shard hash table]
   E --> F[Aligned object pool]
@@ -33,10 +33,25 @@ all shards in consistent lock order for a stable sorted snapshot. Phase 1
 operations are single-node, in-memory and linearizable; stats are approximate.
 Phase 2 uses a separate serialized, durable storage backend.
 
-## Build and run (Linux)
+## Build and run (Linux and macOS)
 
-Requirements: GCC or Clang with C17, pthreads, Linux epoll/eventfd/signalfd,
-Make, Python 3 for tests; optional CMake 3.16+.
+Requirements: GCC or Clang with C17, pthreads, Make, Python 3.9+ for tests;
+optional CMake 3.16+. Linux uses epoll/eventfd/signalfd by default. macOS
+uses the portable poll/pipe backend automatically, POSIX signal handling,
+fcntl-based descriptor setup and fsync for data synchronization.
+
+On macOS, install Apple's Command Line Tools if `cc` is missing:
+```sh
+xcode-select --install
+```
+Run from the directory containing the Makefile. Use `make clean` before
+rebuilding an older checkout. If the 1,000-connection test reports a low
+file descriptor limit, try `ulimit -n 4096` within the current shell.
+The portable backend was regression-tested on Linux (`make portable-test`);
+a native macOS CI job is included but not yet run. Linux benchmark numbers
+below are historical measurements, not macOS results.
+
+
 
 ```sh
 make -j
@@ -73,7 +88,7 @@ NOT_FOUND
 # Use db-cli as above; SAVE checkpoints the LSM.
 ```
 Use a distinct port and data directory per process. All successful persistent
-mutations are WAL fdatasynced before acknowledgement; restart recovers the data.
+mutations are WAL synchronized (Linux fdatasync, portable fsync) before acknowledgement; restart recovers the data.
 The data directory is exclusively locked. Run `make storage-test` for storage
 and crash-recovery tests.
 
@@ -120,7 +135,7 @@ and joins workers. Memory-mode shutdown does not persist data; persistent-mode s
 ./scripts/stop_cluster.sh
 make cluster-test
 ```
-Leader writes are acknowledged after local fdatasync. Followers asynchronously
+Leader writes are acknowledged after local file synchronization. Followers asynchronously
 fetch records, durably apply them, and report their applied sequence. Follower
 reads may be stale; follower PUT/DELETE/FLUSH return READ_ONLY. Automatic
 election is deliberately disabled; the cluster cannot accept writes while the
@@ -215,11 +230,11 @@ Shared VM CPU scheduling and client CPU influence measurements; not production S
   automatic failover; no per-shard routing/data redistribution.
 - SCAN full scan/no pagination; memory mode locks all shards, LSM mode holds its
   storage mutex. Large scans can stall writes.
-- No lock-free queue: safe mutex/eventfd handoff was chosen deliberately.
+- No lock-free queue: safe mutex and eventfd/pipe handoff were chosen deliberately.
 - ASan/UBSan passed with leak detection disabled; TSan core passed with the
   unsupported deadlock checker disabled. No full race/leak proof. CMake, perf,
   Valgrind and Clang unavailable in this environment. CI configuration not yet run.
-- Persistent mode serializes fdatasync and disk reads; compaction rewrites all
+- Persistent mode serializes file synchronization and disk reads; compaction rewrites all
   L1 at each flush. No power-cut or hardware durability proof.
 - Select a distribution license before redistribution; LICENSE records that no grant
   has been selected. See [roadmap](docs/architecture.md) for later milestones.
@@ -317,3 +332,8 @@ restored from the Git bundle distributed with the project. GitHub repository
 Alok200336/New-Project was reachable but its integration returned HTTP 403 on
 file and blob creation; remote publication could not be verified. The local
 history and tags were preserved without collapsing milestones.
+
+### macOS benchmark note
+The C benchmark clients build on both paths. Process profiling and the Python
+benchmark report collectors that read Linux `/proc` remain Linux-only. Preserve
+the provided Linux measurements; do not represent them as Mac performance.

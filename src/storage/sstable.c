@@ -1,3 +1,4 @@
+#include "db_platform.h"
 #include "sstable.h"
 #include "bloom_filter.h"
 #include <errno.h>
@@ -106,7 +107,7 @@ static int builder_end(builder*b){
     memcpy(footer,"DKVEND1",8);db_write_u64(footer+8,b->off);db_write_u64(footer+16,b->off+b->ilen);db_write_u32(footer+24,(uint32_t)b->bl);db_write_u32(footer+28,(uint32_t)((b->count+BLOCK-1)/BLOCK));
     db_write_u32(footer+32,checksum_extend(checksum_extend(0,b->index,b->ilen),b->bloom,b->bl));db_write_u32(footer+36,checksum_extend(0,footer,36));
     memcpy(h,"DKVSST1",8);db_write_u32(h+8,1);db_write_u32(h+12,b->level);db_write_u64(h+16,b->count);db_write_u64(h+24,b->seq);db_write_u64(h+32,b->clear);db_write_u32(h+40,checksum_extend(0,h,40));
-    if(full_write(b->fd,b->index,b->ilen)||full_write(b->fd,b->bloom,b->bl)||full_write(b->fd,footer,SF)||lseek(b->fd,0,SEEK_SET)<0||full_write(b->fd,h,SH)||fdatasync(b->fd))return -1;
+    if(full_write(b->fd,b->index,b->ilen)||full_write(b->fd,b->bloom,b->bl)||full_write(b->fd,footer,SF)||lseek(b->fd,0,SEEK_SET)<0||full_write(b->fd,h,SH)||db_sync_data(b->fd))return -1;
     return 0;
 }
 int sstable_write_l0(int dir,const char*name,memtable*m){

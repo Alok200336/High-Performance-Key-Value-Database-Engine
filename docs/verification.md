@@ -31,3 +31,28 @@ Implemented cluster is static, fully replicated, fixed-leader with unbounded
 history and no automatic election. The ring is advisory only. Storage compacts
 all L0 into a single L1; no deeper levels or snapshot-based replication/log
 pruning. The full production hardening and lengthy stress campaign remain future work.
+
+## macOS compatibility update
+
+The original Linux-only socket, readiness and signal APIs caused compile
+errors on macOS. The revised build retains the Linux fast path and defaults
+to a portable POSIX backend on macOS. The fallback is selected on Linux for
+testing via `make portable-test`; it uses poll/pipe, accept/fcntl, POSIX signals
+and fsync instead of Linux-specific interfaces.
+
+Observed after implementing the portability changes:
+
+| Command | Observed result |
+|---|---|
+| make -j4 all benchmarks | PASS, original Linux backend |
+| make -j4 BUILD=build-portable PORTABLE=1 all benchmarks | PASS, portable backend on Linux |
+| make -j4 test stress-test | PASS, unit, both TCP I/O modes including 1,000 simultaneous connections, persistent recovery, three-node replication and interruption stress |
+| make -j4 portable-test | PASS, equivalent unit, TCP, recovery, replication and interruption stress tests using the portable backend |
+
+The Mac-specific compilation and execution branch has **not** been run on
+physical macOS hardware in this workspace. The macOS GitHub Actions job is
+configured but has not been executed. The original Linux measurements are
+retained verbatim; no macOS performance claims are made. Linux-only procfs
+profiling remains Linux-only. The storage engine still fails closed on
+directory or file sync errors; native Apple filesystem durability is not
+independently verified.

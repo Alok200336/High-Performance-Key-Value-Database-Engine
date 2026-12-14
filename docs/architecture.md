@@ -135,3 +135,13 @@ ordering; unbounded replication log; split brain, clock/partition ambiguity;
 benchmark client saturation and shared virtual CPU. Measure before replacing
 locks with lock-free algorithms. No security, TLS, authentication or quotas are
 implied by production-oriented design; do not expose an untrusted network.
+
+## Platform portability update
+The Linux epoll/eventfd/signalfd fast path described above remains the default on
+Linux. On macOS a worker polls a snapshot of its own sockets and a nonblocking
+wake-up pipe, the acceptor uses POSIX signal handlers, and fcntl configures
+nonblocking/close-on-exec descriptors. SO_NOSIGPIPE is applied when available;
+Linux continues to use MSG_NOSIGNAL. Poll scans are O(n), unlike epoll readiness
+queues. The portable storage path uses fsync instead of fdatasync and still
+fails closed on synchronization errors. Linux-only measurement tooling remains
+unmodified.

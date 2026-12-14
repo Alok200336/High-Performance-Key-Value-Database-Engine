@@ -1,6 +1,19 @@
 CC ?= cc
 BUILD ?= build
-CPPFLAGS += -D_GNU_SOURCE -Iinclude
+UNAME_S := $(shell uname -s)
+CPPFLAGS += -Iinclude
+ifeq ($(UNAME_S),Darwin)
+CPPFLAGS += -D_DARWIN_C_SOURCE
+SAN_CFLAGS :=
+SAN_LDFLAGS :=
+else
+CPPFLAGS += -D_GNU_SOURCE
+SAN_CFLAGS := -fno-pie
+SAN_LDFLAGS := -no-pie
+endif
+ifeq ($(PORTABLE),1)
+CPPFLAGS += -DDB_PORTABLE_IO=1
+endif
 CFLAGS ?= -O2 -g
 CFLAGS += -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread
 LDLIBS += -pthread
@@ -22,7 +35,7 @@ test: all $(BUILD)/unit storage-test cluster-test
 	$(BUILD)/unit
 	python3 tests/integration/test_server.py $(BUILD)/distributed-db $(BUILD)/db-cli
 sanitize:
-	$(MAKE) BUILD=build-san CFLAGS="-O1 -g -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie" LDFLAGS="-fsanitize=address,undefined -no-pie" test
+	$(MAKE) BUILD=build-san CFLAGS="-O1 -g -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread -fsanitize=address,undefined -fno-omit-frame-pointer $(SAN_CFLAGS)" LDFLAGS="-fsanitize=address,undefined $(SAN_LDFLAGS)" test
 clean:
 	rm -rf $(BUILD)
 .PHONY: benchmarks
@@ -48,3 +61,8 @@ stress-test: all
 	python3 tests/stress/test_interruption.py $(BUILD)/distributed-db
 profile: all benchmarks
 	python3 benchmarks/profile.py
+
+# Exercise the exact portable worker/accept/signal paths on Linux, too.
+.PHONY: portable-test
+portable-test:
+	$(MAKE) BUILD=build-portable PORTABLE=1 test stress-test

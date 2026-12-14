@@ -31,7 +31,8 @@ def test():
         root=Path(d);model={}
         p,port=launch(root)
         with connect(port) as s:
-            assert b"fdatasync-per-mutation" in req(s,9)[1]
+            info=req(s,9)[1]
+            assert any(mode in info for mode in (b"durability=fdatasync-per-mutation",b"durability=fsync-per-mutation"))
             rand=random.Random(2026)
             for i in range(360):
                 k=f"k{rand.randrange(100):03}".encode()

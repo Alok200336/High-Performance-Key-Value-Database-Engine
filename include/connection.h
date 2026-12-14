@@ -13,6 +13,6 @@ typedef struct connection {
 uint64_t monotonic_ms(void);
 connection *connection_create(int fd);
 void connection_destroy(connection *c);
-/* Returns -1 for close, 0 to keep; c->writing determines next epoll interest. */
+/* Returns -1 for close, 0 to keep; c->writing determines next readiness interest. */
 int connection_event(connection *c,db_context *ctx,int contiguous);
 #endif

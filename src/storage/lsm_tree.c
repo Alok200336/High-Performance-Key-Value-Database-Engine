@@ -1,3 +1,4 @@
+#include "db_platform.h"
 #include "lsm_tree.h"
 #include "memtable.h"
 #include "sstable.h"
@@ -96,7 +97,7 @@ static int identity_check(int dir,const char*identity){
     for(unsigned i=0;i<4;i++)if(!fstatat(dir,files[i],&st,AT_SYMLINK_NOFOLLOW)||errno!=ENOENT)return -1;
     fd=openat(dir,IDENTITY,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600);
     if(fd<0)return -1;
-    int rc=full_write(fd,identity,n)||fdatasync(fd)||fsync(dir);close(fd);return rc?-1:0;
+    int rc=full_write(fd,identity,n)||db_sync_data(fd)||fsync(dir);close(fd);return rc?-1:0;
 }
 lsm_tree*lsm_open(const char*directory,size_t limit){return lsm_open_cluster(directory,limit,NULL,0);}
 lsm_tree*lsm_open_cluster(const char*directory,size_t limit,const char*identity,int follower){
@@ -125,7 +126,11 @@ lsm_tree*lsm_open_cluster(const char*directory,size_t limit,const char*identity,
         if(t->wal<0&&errno==ENOENT&&!t->seq)t->wal=wal_open_new(t->dir,HISTORY);
     }else t->wal=wal_open_new(t->dir,CURRENT);
     if(t->wal<0)goto bad;
-    uint64_t count=sstable_count(t->disk);if(count>SIZE_MAX)goto bad;t->count=(size_t)count;
+    uint64_t count=sstable_count(t->disk);
+#if SIZE_MAX < UINT64_MAX
+    if(count>SIZE_MAX)goto bad;
+#endif
+    t->count=(size_t)count;
     if(pthread_create(&t->thread,NULL,background,t))goto bad;
     return t;
 bad:fprintf(stderr,"event=storage_open_failed directory=%s\n",directory);

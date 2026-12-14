@@ -9,7 +9,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 static int send_all(int fd,const void*p,size_t len){
-    const unsigned char*b=p;while(len){ssize_t n=send(fd,b,len,MSG_NOSIGNAL);if(n<0&&errno==EINTR)continue;if(n<=0)return -1;b+=n;len-=(size_t)n;}return 0;
+    const unsigned char*b=p;while(len){ssize_t n=send(fd,b,len,DB_SEND_FLAGS);if(n<0&&errno==EINTR)continue;if(n<=0)return -1;b+=n;len-=(size_t)n;}return 0;
 }
 static int read_all(int fd,void*p,size_t len){
     unsigned char*b=p;while(len){ssize_t n=recv(fd,b,len,0);if(n<0&&errno==EINTR)continue;if(n<=0)return -1;b+=n;len-=(size_t)n;}return 0;

@@ -11,3 +11,14 @@ jobs:
       - run: cmake -S . -B build-cmake -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build-cmake -j2
       - run: ctest --test-dir build-cmake --output-on-failure
+      - run: make -j2 portable-test
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make -j2 test
+      - run: make stress-test
+      - run: make benchmarks
+      - run: cmake -S . -B build-cmake -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build-cmake -j2
+      - run: ctest --test-dir build-cmake --output-on-failure

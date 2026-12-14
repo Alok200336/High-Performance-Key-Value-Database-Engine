@@ -1,4 +1,5 @@
 #include "connection.h"
+#include "network.h"
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,7 +18,7 @@ void connection_destroy(connection*c){reset(c);close(c->fd);free(c);}
 static int retryable(void){return errno==EAGAIN||errno==EWOULDBLOCK||errno==EINTR;}
 static int write_response(connection*c){
     size_t total=DB_HEADER+c->response.len;ssize_t n;
-    if(c->contiguous)n=send(c->fd,c->contiguous+c->sent,total-c->sent,MSG_NOSIGNAL);
+    if(c->contiguous)n=send(c->fd,c->contiguous+c->sent,total-c->sent,DB_SEND_FLAGS);
     else{
         struct iovec io[2];int count=0;
         if(c->sent<DB_HEADER){io[count++]=(struct iovec){c->reply_header+c->sent,DB_HEADER-c->sent};if(c->response.len)io[count++]=(struct iovec){c->response.data,c->response.len};}

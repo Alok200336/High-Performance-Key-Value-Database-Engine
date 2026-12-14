@@ -1,4 +1,5 @@
 #include "commands.h"
+#include "db_platform.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,7 +23,7 @@ db_status db_execute(db_context*c,db_header h,const unsigned char*k,const unsign
     case COUNT:{size_t count=0;if(l)s=lsm_count(l,&count);else count=db_count(t);if(s==DB_OK){snprintf(buf,sizeof(buf),"%zu",count);s=text(out,buf);}break;}
     case FLUSH:if(l)s=lsm_clear(l);else db_flush(t);break;
     case PING:s=text(out,"PONG");break;
-    case INFO:if(c->cluster){s=cluster_status(c->cluster,out);break;}s=text(out,l?"engine=lsm\nprotocol=1\ndurability=fdatasync-per-mutation\nreplication=disabled\n":"engine=sharded-memory\nprotocol=1\ndurability=volatile\nreplication=disabled\n");break;
+    case INFO:if(c->cluster){s=cluster_status(c->cluster,out);break;}s=text(out,l?(DB_LINUX_IO?"engine=lsm\nprotocol=1\ndurability=fdatasync-per-mutation\nreplication=disabled\n":"engine=lsm\nprotocol=1\ndurability=fsync-per-mutation\nreplication=disabled\n"):"engine=sharded-memory\nprotocol=1\ndurability=volatile\nreplication=disabled\n");break;
     case STATS:{
         if(l){lsm_stats x=lsm_get_stats(l);snprintf(buf,sizeof(buf),"requests=%" PRIuFAST64 "\nerrors=%" PRIuFAST64 "\nconnections=%" PRIuFAST64 "\nkeys=%zu\nactive_bytes=%zu\nimmutable_bytes=%zu\nseq=%" PRIu64 "\npersisted_seq=%" PRIu64 "\ncompactions=%" PRIu64 "\nfailed=%d\n",atomic_load(&c->requests),atomic_load(&c->errors),atomic_load(&c->connections),x.count,x.active_bytes,x.immutable_bytes,x.seq,x.persisted_seq,x.compactions,x.failed);s=text(out,buf);break;}
         pool_stats p=db_table_pool_stats(t);

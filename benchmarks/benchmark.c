@@ -13,7 +13,7 @@
 typedef struct { unsigned id,ops,port,workload; uint64_t *latencies; atomic_int *ready,*go,*error; } job;
 enum { BPUT,BGET,BDEL,BSCAN,BMIX };
 static uint64_t ns(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (uint64_t)t.tv_sec*1000000000+(uint64_t)t.tv_nsec;}
-static int send_all(int fd,const unsigned char*p,size_t n){while(n){ssize_t z=send(fd,p,n,MSG_NOSIGNAL);if(z<0&&errno==EINTR)continue;if(z<=0)return -1;p+=z;n-=(size_t)z;}return 0;}
+static int send_all(int fd,const unsigned char*p,size_t n){while(n){ssize_t z=send(fd,p,n,DB_SEND_FLAGS);if(z<0&&errno==EINTR)continue;if(z<=0)return -1;p+=z;n-=(size_t)z;}return 0;}
 static int read_all(int fd,unsigned char*p,size_t n){while(n){ssize_t z=recv(fd,p,n,0);if(z<0&&errno==EINTR)continue;if(z<=0)return -1;p+=z;n-=(size_t)z;}return 0;}
 static int execute(int fd,int op,unsigned id,unsigned key){
     char k[32],end[32];unsigned char buf[DB_HEADER+128],body[4096];

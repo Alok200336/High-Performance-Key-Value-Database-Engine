@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import concurrent.futures, os, socket, struct, subprocess, sys, tempfile, time
+import concurrent.futures, os, resource, socket, struct, subprocess, sys, tempfile, time
 from pathlib import Path
 H = struct.Struct("!4sBBHII")
 def frame(op, key=b"", value=b""):
@@ -105,4 +105,9 @@ def test(server,cli,mode):
             assert b"event=shutdown" in log and b"ERROR: AddressSanitizer" not in log and b"runtime error:" not in log,log
     print(f"PASS integration ({mode}): binary/fragmented/pipelined, limits, idle, 64 clients, 1000 simultaneous, CLI, shutdown")
 if __name__=="__main__":
+    soft,hard=resource.getrlimit(resource.RLIMIT_NOFILE)
+    target=4096 if hard==resource.RLIM_INFINITY else min(hard,4096)
+    if soft<target:resource.setrlimit(resource.RLIMIT_NOFILE,(target,hard))
+    if resource.getrlimit(resource.RLIMIT_NOFILE)[0]<1100:
+        raise RuntimeError("1000-connection test needs a file descriptor limit of at least 1100; try ulimit -n 4096")
     for mode in ("vectored","contiguous"): test(sys.argv[1],sys.argv[2],mode)
