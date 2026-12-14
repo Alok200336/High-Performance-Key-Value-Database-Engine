@@ -43,3 +43,8 @@ $(BUILD)/ring-unit: tests/unit/test_ring.c src/distributed/consistent_hash.c $(H
 cluster-test: all $(BUILD)/ring-unit
 	$(BUILD)/ring-unit
 	python3 tests/distributed/test_cluster.py $(BUILD)/distributed-db
+.PHONY: stress-test profile
+stress-test: all
+	python3 tests/stress/test_interruption.py $(BUILD)/distributed-db
+profile: all benchmarks
+	python3 benchmarks/profile.py

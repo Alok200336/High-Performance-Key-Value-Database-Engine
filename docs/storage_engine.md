@@ -97,3 +97,14 @@ SSTable point lookup and merge. Integration tests exercise actual TCP
 PUT/GET/SCAN/DELETE/COUNT/SAVE/FLUSH, concurrent writers, background compaction,
 repeat SIGKILL during threshold flushes, WAL-only crash, recovery, checksum
 corruption of both formats and injected compaction-output failure.
+
+## Source map
+`include/lsm_tree.h`, `src/storage/lsm_tree.c`: backend, mutex, WAL rotation,
+background compaction and read merge. `include/memtable.h`,
+`src/storage/memtable.c`: ordered skip list. `include/wal.h`,
+`src/storage/wal.c`: CRC-framed log and recovery. `include/sstable.h`,
+`src/storage/sstable.c`: validated file format, sparse index, point lookup,
+iterator and merge. `src/storage/bloom_filter.c`: Bloom probes.
+`src/utils/checksum.c`: CRC and portable endian/file I/O. See each complete
+source file in the repository. Storage tests use a temporary directory and need
+no server dependencies outside the Linux C17/Python toolchain.

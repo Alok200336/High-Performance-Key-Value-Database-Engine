@@ -107,3 +107,12 @@ FLUSH, durable follower restart and identical history bytes.
 History growth, static membership, full replication and no automatic election
 are intentional current limitations. Future log retention needs a safe snapshot
 transfer plus offset/epoch agreement before pruning history.
+
+Source: `include/cluster.h` and `src/distributed/cluster.c` (peer config,
+pull thread, registration and health); `include/consistent_hash.h` and
+`src/distributed/consistent_hash.c` (ring); durable history in
+`src/storage/lsm_tree.c` and `src/storage/wal.c`; new opcodes in
+`src/network/protocol.c`. Use make cluster-test; if a follower stays
+unreachable, inspect the leader's bind address/port, cluster ID and membership,
+follower logs and durable sequence. Do not delete a history log to repair a
+divergent cluster. Diagnose and reconcile before replacing any data.

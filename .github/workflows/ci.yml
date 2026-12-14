@@ -6,6 +6,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: make -j2 test
+      - run: make stress-test
       - run: make sanitize
       - run: cmake -S . -B build-cmake -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build-cmake -j2

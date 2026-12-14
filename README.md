@@ -7,7 +7,10 @@ not a clone of any existing product.
 **Implemented:** Phase 1, a volatile single-node engine; Phase 2, a persistent
 two-level LSM storage engine; Phase 3 fixed-leader asynchronous replication,
 heartbeat monitoring, catch-up, and advisory consistent hash ring. The
-cluster is fully replicated, not sharded, and does not implement automatic election. Do not deploy this on untrusted networks.
+cluster is fully replicated, not sharded, and does not implement automatic election.
+Phase 4 includes repeatable throughput/latency tests, process-resource profiling
+and live-interruption stress tests; hardware-counter and full leak profiling
+were unavailable in this environment. Do not deploy this on untrusted networks.
 
 ## Architecture
 
@@ -249,3 +252,68 @@ with `make all benchmarks && python3 benchmarks/run_storage.py`.
 Storage results are not directly comparable with volatile benchmarks because
 dataset size and durability differ. Environment sync performance may not
 match physical disks; no production SLA is inferred.
+
+## Phase 4: process profiling and sustained stress (measured)
+
+![Measured volatile throughput by client count](benchmarks/throughput.svg)
+
+The chart is generated from the original Phase 1 raw results by
+`python3 benchmarks/chart.py`. All prior benchmarks are historical baseline
+measurements at their corresponding milestone (not reruns of the final build).
+
+Phase 4 resource run: 2026-12-14T17:30:18Z on AMD EPYC 9V74 80-Core Processor, 9 logical
+CPUs available, Linux-6.18.64-x86_64-with-glibc2.41, cc (Debian 14.2.0-19) 14.2.0,
+-O2 -g -std=c17 -pthread. Four workers; 64 clients; 1,000 operations/client/round; 70% GET,
+30% PUT; 64-byte values; 13-byte keys; preload 1,010 keys/client each round.
+Minimum 10 seconds sustained, new connections per round.
+
+| Metric | Measured result |
+|---|---:|
+| Timed operations | 1,472,000 |
+| Wall time including preload & reconnect | 10.245 s |
+| Rounds | 23 |
+| Median round throughput (timed operations only) | 316,240 ops/s |
+| Median round P99 | 483.9 µs |
+| Worst round P99 | 746.8 µs |
+| Server process CPU utilization (one-core = 100%) | 304.0% |
+| Voluntary thread context switches (delta) | 40,765 |
+| Involuntary thread context switches (delta) | 312,934 |
+| Final process RSS | 11,464 KiB |
+| Process high-water RSS (VmHWM) | 11,464 KiB |
+| Final live keys | 64,640 |
+| Pool live/reserved slots | 64,640 / 64,768 |
+| Pool unused slot bytes | 6,144 |
+| 1,000 open sockets: process RSS baseline → after | 896 → 1,068 KiB |
+| 1,000 open sockets: process fd count baseline → after | 13 → 1,013 |
+| Server request errors | 0 |
+
+CPU and RSS come from /proc (server only), not hardware counters. The CPU and
+context-switch deltas include preloads; throughput and latency exclude them.
+RSS change excludes kernel socket memory and is a coarse snapshot, not a true
+per-connection memory estimate. Pool slack covers its own slots only; libc heap
+fragmentation is not measured. Raw data: [profile_results.json](benchmarks/profile_results.json).
+
+Interruption stress: 8 writers, 1,280 idempotent PUTs acknowledged, 80
+reconnect/retries, killed one follower and the fixed leader while writes were
+in progress, then restarted; all three nodes converged in 0.722 seconds in
+this measured run. Retrying identical puts preserves the intended state;
+this is not exactly-once execution or automatic failover.
+
+```sh
+make stress-test
+make profile
+# Longer sustained load (bounded by your resources):
+python3 benchmarks/profile.py --duration 60 --clients 64 --ops 3000
+python3 benchmarks/chart.py
+```
+
+Detailed [profiling methodology and limits](docs/benchmarking.md).
+
+## Verification record and Git history
+
+See [verification](docs/verification.md) for the actual test outcomes and
+remaining limitations. Each milestone was committed locally in order and can be
+restored from the Git bundle distributed with the project. GitHub repository
+Alok200336/New-Project was reachable but its integration returned HTTP 403 on
+file and blob creation; remote publication could not be verified. The local
+history and tags were preserved without collapsing milestones.
