@@ -51,10 +51,10 @@ int main(int argc,char**argv){
     while(1){
         if(isatty(STDIN_FILENO)){printf("db> ");fflush(stdout);}
         if(getline(&line,&cap,stdin)<0)break;
-        line[strcspn(line,"\r\n")]=0;char*save;char*s=strtok_r(line," \t",&save);if(!s)continue;
+        line[strcspn(line,"\r\n")]=0;char*save=NULL;char*s=strtok_r(line," \t",&save);if(!s)continue;
         if(!strcasecmp(s,"QUIT")||!strcasecmp(s,"EXIT"))break;
         int op=operation(s);if(!op){puts("Unknown command");continue;}
-        char*k=strtok_r(NULL," \t",&save);while(*save==' '||*save=='\t')save++;
+        char*k=strtok_r(NULL," \t",&save);while(save && (*save==' '||*save=='\t'))save++;
         char*v=save;if(request(fd,op,k,v)){fprintf(stderr,"Connection/protocol error\n");result=1;break;}
     }
     free(line);close(fd);return result;
