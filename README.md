@@ -4,9 +4,10 @@ A modular systems programming project in C17, developed in independently tested
 milestones. Inspired by in-memory KV and log-structured storage architectures,
 not a clone of any existing product.
 
-**Implemented:** Phase 1, a volatile single-node engine, and Phase 2, a persistent
-two-level LSM storage engine. **Not implemented:** Phase 3 replication/cluster
-and the full Phase 4 profiling/failure campaign. Do not deploy this on untrusted networks.
+**Implemented:** Phase 1, a volatile single-node engine; Phase 2, a persistent
+two-level LSM storage engine; Phase 3 fixed-leader asynchronous replication,
+heartbeat monitoring, catch-up, and advisory consistent hash ring. The
+cluster is fully replicated, not sharded, and does not implement automatic election. Do not deploy this on untrusted networks.
 
 ## Architecture
 
@@ -19,7 +20,7 @@ flowchart LR
   E --> F[Aligned object pool]
   E --> G[Sorted scan / arena]
   D -->|storage=lsm| H[LSM + WAL + SSTables]
-  H -. Planned .-> I[Replication / hash ring]
+  H -->|cluster mode| I[Fixed-leader full replication]
 ```
 
 Socket-affine workers own connection memory; sharded rwlocks protect storage.
@@ -87,12 +88,13 @@ and crash-recovery tests.
 | INFO | Engine and durability mode |
 | STATS | Request, key, connection and pool metrics |
 | SAVE | Checkpoint persistent store; UNSUPPORTED in memory mode |
-| REPLICATE | UNSUPPORTED in Phase 1 |
+| REPLICATE | Cluster status; UNSUPPORTED standalone |
+| ROUTE key | Advisory hash-ring owner; not active sharding |
 
 Wire format and exact responses: [protocol](docs/networking.md). Interactive
 CLI accepts textual keys; binary clients use arbitrary byte strings.
-Node configs reserve fields for later phases. You can run three independent
-nodes on ports 7001–7003, but they are not a cluster and do not share data.
+Standalone node configs on ports 7001–7003 are independent. Use the distinct
+cluster-node configs below for actual replication.
 
 ## Tests and troubleshooting
 ```sh
@@ -107,13 +109,28 @@ limits; malformed headers: connection closed; large scans: narrow range.
 The server logs readiness/shutdown to stderr; SIGTERM/SIGINT closes all clients
 and joins workers. Memory-mode shutdown does not persist data; persistent-mode shutdown retains WAL.
 
+## Run a three-node cluster
+```sh
+./scripts/start_cluster.sh
+./build/db-cli 127.0.0.1 7101  # leader: PUT/GET
+./build/db-cli 127.0.0.1 7102  # follower: reads and REPLICATE
+./scripts/stop_cluster.sh
+make cluster-test
+```
+Leader writes are acknowledged after local fdatasync. Followers asynchronously
+fetch records, durably apply them, and report their applied sequence. Follower
+reads may be stale; follower PUT/DELETE/FLUSH return READ_ONLY. Automatic
+election is deliberately disabled; the cluster cannot accept writes while the
+leader is unavailable. Each log is retained for initial/incremental replay.
+
 ## Storage and replication
 [Storage engine](docs/storage_engine.md) documents the implemented skip-list
 MemTable, WAL, checksummed indexed and Bloom-filter SSTables, background
 L0-to-L1 compaction, and recovery. [Architecture](docs/architecture.md) includes
 the long-term design, beyond the two-level implementation.
-[Replication design](docs/replication.md) is the next milestone: there is no
-automatic election, durable replication or cluster consistency yet.
+[Replication design](docs/replication.md) explains the implemented fixed-leader
+replication, heartbeat statuses, log catch-up and advisory hash ring. No quorum,
+automatic failover, dynamic membership or active sharding is implemented.
 
 ## Reproduce benchmarks
 ```sh
@@ -187,10 +204,12 @@ Shared VM CPU scheduling and client CPU influence measurements; not production S
 ## Known limitations and future improvements
 
 - Memory mode is volatile; persistent mode is available via storage=lsm, with
-  two-level full-overlap compaction. REPLICATE remains UNSUPPORTED.
+  two-level full-overlap compaction. Cluster mode retains an unbounded history.
 - Fixed worker pool, bounded handoff and 4,096 active connections per worker;
   no global dataset memory quota or per-client total request deadline.
 - IPv4 only, unauthenticated protocol, no TLS; localhost is the default.
+- Full asynchronous replication, static membership, no voting/election or
+  automatic failover; no per-shard routing/data redistribution.
 - SCAN full scan/no pagination; memory mode locks all shards, LSM mode holds its
   storage mutex. Large scans can stall writes.
 - No lock-free queue: safe mutex/eventfd handoff was chosen deliberately.

@@ -11,6 +11,7 @@ static db_status text(db_blob*out,const char*s){
 db_status db_execute(db_context*c,db_header h,const unsigned char*k,const unsigned char*v,db_blob*out){
     *out=(db_blob){0};atomic_fetch_add(&c->requests,1);
     if(!db_validate_request(h)){atomic_fetch_add(&c->errors,1);return DB_BAD_REQUEST;}
+    if(cluster_read_only(c->cluster)&&(h.code==PUT||h.code==DELETE||h.code==FLUSH)){atomic_fetch_add(&c->errors,1);return DB_READ_ONLY;}
     db_status s=DB_OK;char buf[512];db_table*t=c->table;lsm_tree*l=c->lsm;
     switch(h.code){
     case PUT:s=l?lsm_put(l,k,h.key_len,v,h.value_len):db_put(t,k,h.key_len,v,h.value_len);break;
@@ -21,7 +22,7 @@ db_status db_execute(db_context*c,db_header h,const unsigned char*k,const unsign
     case COUNT:{size_t count=0;if(l)s=lsm_count(l,&count);else count=db_count(t);if(s==DB_OK){snprintf(buf,sizeof(buf),"%zu",count);s=text(out,buf);}break;}
     case FLUSH:if(l)s=lsm_clear(l);else db_flush(t);break;
     case PING:s=text(out,"PONG");break;
-    case INFO:s=text(out,l?"engine=lsm\nprotocol=1\ndurability=fdatasync-per-mutation\nreplication=disabled\n":"engine=sharded-memory\nprotocol=1\ndurability=volatile\nreplication=disabled\n");break;
+    case INFO:if(c->cluster){s=cluster_status(c->cluster,out);break;}s=text(out,l?"engine=lsm\nprotocol=1\ndurability=fdatasync-per-mutation\nreplication=disabled\n":"engine=sharded-memory\nprotocol=1\ndurability=volatile\nreplication=disabled\n");break;
     case STATS:{
         if(l){lsm_stats x=lsm_get_stats(l);snprintf(buf,sizeof(buf),"requests=%" PRIuFAST64 "\nerrors=%" PRIuFAST64 "\nconnections=%" PRIuFAST64 "\nkeys=%zu\nactive_bytes=%zu\nimmutable_bytes=%zu\nseq=%" PRIu64 "\npersisted_seq=%" PRIu64 "\ncompactions=%" PRIu64 "\nfailed=%d\n",atomic_load(&c->requests),atomic_load(&c->errors),atomic_load(&c->connections),x.count,x.active_bytes,x.immutable_bytes,x.seq,x.persisted_seq,x.compactions,x.failed);s=text(out,buf);break;}
         pool_stats p=db_table_pool_stats(t);
@@ -29,7 +30,9 @@ db_status db_execute(db_context*c,db_header h,const unsigned char*k,const unsign
             atomic_load(&c->requests),atomic_load(&c->errors),atomic_load(&c->connections),db_count(t),p.live,p.reserved,p.peak,p.allocations,p.stride,(p.stride-p.object_size)*p.live,(p.reserved-p.live)*p.stride);
         s=text(out,buf);break;}
     case SAVE:s=l?lsm_save(l):DB_UNSUPPORTED;break;
-    case REPLICATE:s=DB_UNSUPPORTED;break;
+    case REPLICATE:s=cluster_status(c->cluster,out);break;
+    case REPL_FETCH:s=cluster_fetch(c->cluster,k,h.key_len,v,h.value_len,out);break;
+    case ROUTE:s=cluster_route(c->cluster,k,h.key_len,out);break;
     default:s=DB_BAD_REQUEST;break;
     }
     if(s!=DB_OK&&s!=DB_NOT_FOUND)atomic_fetch_add(&c->errors,1);

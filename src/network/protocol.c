@@ -13,20 +13,21 @@ void db_encode(unsigned char out[DB_HEADER], db_header h) {
 int db_decode(const unsigned char in[DB_HEADER], db_header *h, int response) {
     if(memcmp(in,"KVDB",4)||in[4]!=1||in[6]||in[7]) return -1;
     *h=(db_header){in[5],db_read_u32(in+8),db_read_u32(in+12)};
-    if(response) return h->code>DB_UNSUPPORTED||h->key_len||h->value_len>DB_BODY_MAX ? -1:0;
+    if(response) return h->code>DB_READ_ONLY||h->key_len||h->value_len>DB_BODY_MAX ? -1:0;
     return h->key_len>DB_KEY_MAX||h->value_len>DB_VALUE_MAX ? -1:0;
 }
 int db_validate_request(db_header h) {
     switch(h.code) {
     case PUT: return h.key_len>0;
     case SCAN: return h.key_len>0 && h.value_len>0 && h.value_len<=DB_KEY_MAX;
-    case GET: case DELETE: case EXISTS: return h.key_len>0 && !h.value_len;
+    case REPL_FETCH: return h.key_len>0&&h.value_len==20;
+    case ROUTE: case GET: case DELETE: case EXISTS: return h.key_len>0 && !h.value_len;
     case COUNT: case FLUSH: case PING: case INFO: case STATS: case SAVE: case REPLICATE:
         return !h.key_len&&!h.value_len;
     default:return 0;
     }
 }
 const char *db_status_name(db_status s) {
-    static const char *names[]={"OK","NOT_FOUND","BAD_REQUEST","INTERNAL","LIMIT","UNSUPPORTED"};
+    static const char *names[]={"OK","NOT_FOUND","BAD_REQUEST","INTERNAL","LIMIT","UNSUPPORTED","READ_ONLY"};
     return (unsigned)s < sizeof(names)/sizeof(*names) ? names[s]:"UNKNOWN";
 }

@@ -82,7 +82,8 @@ only when no older overlapping run remains. Readers hold references or lock
 while compaction publishes new manifest; old files deleted only after readers
 release. Limit memory/compaction backlog and document write stalls.
 
-## Phase 3 cluster design (planned)
+## Phase 3 cluster design (original target)
+See replication.md for the implemented fixed-leader full-replication subset.
 Static peer configuration establishes identity; peer registration/handshake
 validates cluster identity. Virtual-node consistent hashing assigns each key a
 stable shard owner with successor replicas. Membership changes require explicit

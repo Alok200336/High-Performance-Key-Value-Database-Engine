@@ -4,8 +4,8 @@ CPPFLAGS += -D_GNU_SOURCE -Iinclude
 CFLAGS ?= -O2 -g
 CFLAGS += -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread
 LDLIBS += -pthread
-CORE := src/network/protocol.c src/memory/allocator.c src/indexing/hash_table.c src/commands/commands.c src/storage/lsm_tree.c src/storage/memtable.c src/storage/wal.c src/storage/sstable.c src/storage/bloom_filter.c src/utils/checksum.c
-SERVER := src/main.c src/server/server.c src/server/connection.c src/concurrency/thread_pool.c src/network/tcp.c src/utils/config.c
+CORE := src/network/protocol.c src/memory/allocator.c src/indexing/hash_table.c src/commands/commands.c src/storage/lsm_tree.c src/storage/memtable.c src/storage/wal.c src/storage/sstable.c src/storage/bloom_filter.c src/utils/checksum.c src/distributed/cluster.c src/distributed/consistent_hash.c src/network/tcp.c
+SERVER := src/main.c src/server/server.c src/server/connection.c src/concurrency/thread_pool.c src/utils/config.c
 CLIENT := src/network/client.c src/network/tcp.c src/network/protocol.c
 HEADERS := $(wildcard include/*.h)
 .PHONY: all test clean sanitize
@@ -18,7 +18,7 @@ $(BUILD)/db-cli: $(CLIENT) $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CLIENT) -o $@ $(LDFLAGS) $(LDLIBS)
 $(BUILD)/unit: tests/unit/test_core.c $(CORE) $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/unit/test_core.c $(CORE) -o $@ $(LDFLAGS) $(LDLIBS)
-test: all $(BUILD)/unit storage-test
+test: all $(BUILD)/unit storage-test cluster-test
 	$(BUILD)/unit
 	python3 tests/integration/test_server.py $(BUILD)/distributed-db $(BUILD)/db-cli
 sanitize:
@@ -37,3 +37,9 @@ $(BUILD)/storage-unit: tests/unit/test_storage.c $(CORE) $(HEADERS) | $(BUILD)
 storage-test: all $(BUILD)/storage-unit
 	$(BUILD)/storage-unit
 	python3 tests/storage/test_recovery.py $(BUILD)/distributed-db
+$(BUILD)/ring-unit: tests/unit/test_ring.c src/distributed/consistent_hash.c $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/unit/test_ring.c src/distributed/consistent_hash.c -o $@ $(LDFLAGS) $(LDLIBS)
+.PHONY: cluster-test
+cluster-test: all $(BUILD)/ring-unit
+	$(BUILD)/ring-unit
+	python3 tests/distributed/test_cluster.py $(BUILD)/distributed-db

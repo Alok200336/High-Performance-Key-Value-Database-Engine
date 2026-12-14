@@ -15,8 +15,8 @@ static int read_all(int fd,void*p,size_t len){
     unsigned char*b=p;while(len){ssize_t n=recv(fd,b,len,0);if(n<0&&errno==EINTR)continue;if(n<=0)return -1;b+=n;len-=(size_t)n;}return 0;
 }
 static int operation(const char*s){
-    const char*ops[]={"PUT","GET","DELETE","SCAN","EXISTS","COUNT","FLUSH","PING","INFO","STATS","SAVE","REPLICATE"};
-    for(int i=0;i<12;i++)if(!strcasecmp(s,ops[i]))return i+1;
+    const char*ops[]={"PUT","GET","DELETE","SCAN","EXISTS","COUNT","FLUSH","PING","INFO","STATS","SAVE","REPLICATE","ROUTE"};
+    for(int i=0;i<13;i++)if(!strcasecmp(s,ops[i]))return i==12?ROUTE:i+1;
     return 0;
 }
 static void display(const unsigned char*p,size_t n){

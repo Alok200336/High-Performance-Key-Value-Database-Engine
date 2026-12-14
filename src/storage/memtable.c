@@ -27,11 +27,11 @@ const db_record*memtable_get(memtable*m,const void*k,size_t kn){mem_node*n=find(
 int memtable_set(memtable*m,db_record r){
     if(!r.kn||r.kn>DB_KEY_MAX||r.vn>DB_VALUE_MAX||(r.tombstone&&r.vn))return -1;
     mem_node*prev[LEVELS];mem_node*old=find(m,r.key,r.kn,prev);
-    unsigned l=old?old->level:level(m);size_t bytes=sizeof(mem_node)+r.kn+r.vn;
+    unsigned l=old?old->level:level(m);if(!l||l>LEVELS)return -1;size_t bytes=sizeof(mem_node)+r.kn+r.vn;
     mem_node*n=calloc(1,bytes);if(!n)return -1;
     n->level=l;n->record=r;n->record.key=n->data;n->record.value=n->data+r.kn;
     memcpy(n->data,r.key,r.kn);if(r.vn)memcpy(n->data+r.kn,r.value,r.vn);
-    for(unsigned i=0;i<l;i++){mem_node**next=prev[i]?&prev[i]->next[i]:&m->head[i];n->next[i]=old?old->next[i]:*next;*next=n;}
+    unsigned i=0;do{mem_node**next=prev[i]?&prev[i]->next[i]:&m->head[i];n->next[i]=old?old->next[i]:*next;*next=n;}while(++i<l);
     if(old){m->bytes-=sizeof(*old)+old->record.kn+old->record.vn;free(old);}else m->count++;
     m->bytes+=bytes;if(r.seq>m->max_seq)m->max_seq=r.seq;return 0;
 }
