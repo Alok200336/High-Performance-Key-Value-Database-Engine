@@ -25,5 +25,5 @@ GET returns binary value; SCAN returns repeated [u32 keylen,u32 valuelen,key,val
 records (empty body for no matches). COUNT/EXISTS use ASCII decimal; PING PONG.
 Successful PUT, DELETE and FLUSH have empty body. Errors may have text body.
 Malformed frame headers/oversized lengths close connection, preventing stream
-desynchronization. Semantic errors receive status 2. SAVE/REPLICATE are explicitly
-unsupported until implemented. The protocol is unauthenticated; bind localhost.
+desynchronization. Semantic errors receive status 2. SAVE checkpoints the persistent store (unsupported in memory mode).
+REPLICATE is explicitly unsupported until implemented. The protocol is unauthenticated; bind localhost.

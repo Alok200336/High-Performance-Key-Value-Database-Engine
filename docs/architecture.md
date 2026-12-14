@@ -59,7 +59,8 @@ reclamation. Pool reports live, reserved, peak and alignment/slab slack. Arena
 is request-scoped, aligned, bulk freed; variable-length values use malloc.
 Neither pool slack nor process RSS alone measures libc external fragmentation.
 
-## Phase 2 storage design (planned)
+## Phase 2 storage design (original target)
+See storage_engine.md for the implemented two-level variant and its deviations.
 Use ordered active MemTable and at most one immutable MemTable being flushed.
 Writes obtain monotonic sequence numbers, append checksummed length-delimited
 WAL records, fdatasync before acknowledging (initial strict durability), then

@@ -4,9 +4,9 @@ A modular systems programming project in C17, developed in independently tested
 milestones. Inspired by in-memory KV and log-structured storage architectures,
 not a clone of any existing product.
 
-**Implemented:** Phase 1, a volatile single-node engine. **Not implemented:** the
-Phase 2 persistent LSM/WAL, Phase 3 replication/cluster, and the full Phase 4
-profiling/failure campaign. Do not deploy this on untrusted networks.
+**Implemented:** Phase 1, a volatile single-node engine, and Phase 2, a persistent
+two-level LSM storage engine. **Not implemented:** Phase 3 replication/cluster
+and the full Phase 4 profiling/failure campaign. Do not deploy this on untrusted networks.
 
 ## Architecture
 
@@ -18,7 +18,7 @@ flowchart LR
   D --> E[64-shard hash table]
   E --> F[Aligned object pool]
   E --> G[Sorted scan / arena]
-  D -. Planned .-> H[LSM + WAL + SSTables]
+  D -->|storage=lsm| H[LSM + WAL + SSTables]
   H -. Planned .-> I[Replication / hash ring]
 ```
 
@@ -27,6 +27,7 @@ Binary framing is incremental and length checked, with scatter/gather I/O and
 backpressure. GET copies output before releasing its shard lock. SCAN acquires
 all shards in consistent lock order for a stable sorted snapshot. Phase 1
 operations are single-node, in-memory and linearizable; stats are approximate.
+Phase 2 uses a separate serialized, durable storage backend.
 
 ## Build and run (Linux)
 
@@ -62,6 +63,16 @@ db> GET username
 NOT_FOUND
 ```
 
+## Enable persistence
+```sh
+./build/distributed-db --config configs/persistent.conf
+# Use db-cli as above; SAVE checkpoints the LSM.
+```
+Use a distinct port and data directory per process. All successful persistent
+mutations are WAL fdatasynced before acknowledgement; restart recovers the data.
+The data directory is exclusively locked. Run `make storage-test` for storage
+and crash-recovery tests.
+
 ## Commands
 | Command | Meaning |
 |---|---|
@@ -75,7 +86,7 @@ NOT_FOUND
 | PING | PONG |
 | INFO | Engine and durability mode |
 | STATS | Request, key, connection and pool metrics |
-| SAVE | UNSUPPORTED in Phase 1 |
+| SAVE | Checkpoint persistent store; UNSUPPORTED in memory mode |
 | REPLICATE | UNSUPPORTED in Phase 1 |
 
 Wire format and exact responses: [protocol](docs/networking.md). Interactive
@@ -94,14 +105,15 @@ Expected results and per-module implementation notes: [Phase 1 guide](docs/phase
 Port conflicts: edit config port; resource exhaustion: check file-descriptor
 limits; malformed headers: connection closed; large scans: narrow range.
 The server logs readiness/shutdown to stderr; SIGTERM/SIGINT closes all clients
-and joins workers. Phase 1 shutdown does not persist data.
+and joins workers. Memory-mode shutdown does not persist data; persistent-mode shutdown retains WAL.
 
-## Storage and replication roadmap
-[Architecture](docs/architecture.md) specifies WAL sequencing, fsync/rename
-order, recovery, ordered MemTable, indexed/Bloom-filter SSTables, and compaction.
-[Storage design](docs/storage_engine.md) and [replication design](docs/replication.md)
-detail the next milestones and the fixed-leader versus consensus distinction.
-There is no automatic election, durable replication or cluster consistency yet.
+## Storage and replication
+[Storage engine](docs/storage_engine.md) documents the implemented skip-list
+MemTable, WAL, checksummed indexed and Bloom-filter SSTables, background
+L0-to-L1 compaction, and recovery. [Architecture](docs/architecture.md) includes
+the long-term design, beyond the two-level implementation.
+[Replication design](docs/replication.md) is the next milestone: there is no
+automatic election, durable replication or cluster consistency yet.
 
 ## Reproduce benchmarks
 ```sh
@@ -174,14 +186,47 @@ Shared VM CPU scheduling and client CPU influence measurements; not production S
 
 ## Known limitations and future improvements
 
-- Volatile only: restart loses all data; SAVE and REPLICATE return UNSUPPORTED.
+- Memory mode is volatile; persistent mode is available via storage=lsm, with
+  two-level full-overlap compaction. REPLICATE remains UNSUPPORTED.
 - Fixed worker pool, bounded handoff and 4,096 active connections per worker;
   no global dataset memory quota or per-client total request deadline.
 - IPv4 only, unauthenticated protocol, no TLS; localhost is the default.
-- SCAN global read locks and full search, no pagination; large scans can stall writes.
+- SCAN full scan/no pagination; memory mode locks all shards, LSM mode holds its
+  storage mutex. Large scans can stall writes.
 - No lock-free queue: safe mutex/eventfd handoff was chosen deliberately.
 - ASan/UBSan passed with leak detection disabled; TSan core passed with the
   unsupported deadlock checker disabled. No full race/leak proof. CMake, perf,
   Valgrind and Clang unavailable in this environment. CI configuration not yet run.
-- Select a distribution license before publishing; LICENSE records that no grant
+- Persistent mode serializes fdatasync and disk reads; compaction rewrites all
+  L1 at each flush. No power-cut or hardware durability proof.
+- Select a distribution license before redistribution; LICENSE records that no grant
   has been selected. See [roadmap](docs/architecture.md) for later milestones.
+
+## Actual Phase 2 persistent performance (measured)
+
+Run at 2026-12-14T17:22:56Z on AMD EPYC 9V74 80-Core Processor, 9 available CPUs, Linux-6.18.64-x86_64-with-glibc2.41; cc (Debian 14.2.0-19) 14.2.0; -O2 -g -std=c17 -pthread.
+Strict fdatasync on every persistent mutation, 64 KiB MemTable limit, four
+workers, localhost TCP, 13-byte keys and 64-byte values. 300 timed ops/client
+and three fresh-store trials per cell; PUT begins empty, others preload 310
+keys/client. SCAN returns ten records. Mixed 70% GET, 30% PUT. Median trial
+metrics (worst max across all trials); SAVE after measurement, not timed.
+GET/SCAN may read a combination of MemTable and disk, not a disk-only workload.
+
+| Operation | Clients | Ops/s | Avg µs | P50 µs | P95 µs | P99 µs | Max µs | Compactions after SAVE |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| PUT | 1 | 31,729 | 31.0 | 26.7 | 52.5 | 116.3 | 311.5 | 2 |
+| PUT | 4 | 76,999 | 43.8 | 35.2 | 96.9 | 162.2 | 1407.2 | 5 |
+| GET | 1 | 26,496 | 37.2 | 31.9 | 63.5 | 171.1 | 1465.9 | 2 |
+| GET | 4 | 28,799 | 132.3 | 116.3 | 241.8 | 388.9 | 4658.4 | 5 |
+| DELETE | 1 | 26,384 | 37.7 | 33.0 | 63.2 | 87.2 | 386.7 | 2 |
+| DELETE | 4 | 28,682 | 135.9 | 134.5 | 258.2 | 356.6 | 1269.2 | 8 |
+| SCAN | 1 | 4,752 | 209.7 | 225.1 | 385.1 | 411.5 | 511.7 | 2 |
+| SCAN | 4 | 1,240 | 3200.7 | 3179.5 | 3968.5 | 5652.3 | 29146.0 | 5 |
+| MIXED | 1 | 25,210 | 39.0 | 35.5 | 60.4 | 101.3 | 1323.8 | 2 |
+| MIXED | 4 | 29,166 | 135.7 | 135.5 | 238.7 | 338.0 | 2829.1 | 6 |
+
+Raw results: [storage_results.json](benchmarks/storage_results.json). Reproduce
+with `make all benchmarks && python3 benchmarks/run_storage.py`.
+Storage results are not directly comparable with volatile benchmarks because
+dataset size and durability differ. Environment sync performance may not
+match physical disks; no production SLA is inferred.

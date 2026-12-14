@@ -4,7 +4,7 @@ CPPFLAGS += -D_GNU_SOURCE -Iinclude
 CFLAGS ?= -O2 -g
 CFLAGS += -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread
 LDLIBS += -pthread
-CORE := src/network/protocol.c src/memory/allocator.c src/indexing/hash_table.c src/commands/commands.c
+CORE := src/network/protocol.c src/memory/allocator.c src/indexing/hash_table.c src/commands/commands.c src/storage/lsm_tree.c src/storage/memtable.c src/storage/wal.c src/storage/sstable.c src/storage/bloom_filter.c src/utils/checksum.c
 SERVER := src/main.c src/server/server.c src/server/connection.c src/concurrency/thread_pool.c src/network/tcp.c src/utils/config.c
 CLIENT := src/network/client.c src/network/tcp.c src/network/protocol.c
 HEADERS := $(wildcard include/*.h)
@@ -18,7 +18,7 @@ $(BUILD)/db-cli: $(CLIENT) $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CLIENT) -o $@ $(LDFLAGS) $(LDLIBS)
 $(BUILD)/unit: tests/unit/test_core.c $(CORE) $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/unit/test_core.c $(CORE) -o $@ $(LDFLAGS) $(LDLIBS)
-test: all $(BUILD)/unit
+test: all $(BUILD)/unit storage-test
 	$(BUILD)/unit
 	python3 tests/integration/test_server.py $(BUILD)/distributed-db $(BUILD)/db-cli
 sanitize:
@@ -31,3 +31,9 @@ $(BUILD)/db-bench: benchmarks/benchmark.c src/network/tcp.c src/network/protocol
 	$(CC) $(CPPFLAGS) $(CFLAGS) benchmarks/benchmark.c src/network/tcp.c src/network/protocol.c -o $@ $(LDFLAGS) $(LDLIBS)
 $(BUILD)/allocator-bench: benchmarks/allocator_bench.c src/memory/allocator.c $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) benchmarks/allocator_bench.c src/memory/allocator.c -o $@ $(LDFLAGS) $(LDLIBS)
+$(BUILD)/storage-unit: tests/unit/test_storage.c $(CORE) $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/unit/test_storage.c $(CORE) -o $@ $(LDFLAGS) $(LDLIBS)
+.PHONY: storage-test
+storage-test: all $(BUILD)/storage-unit
+	$(BUILD)/storage-unit
+	python3 tests/storage/test_recovery.py $(BUILD)/distributed-db
