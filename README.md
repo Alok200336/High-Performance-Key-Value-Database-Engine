@@ -1,6 +1,187 @@
 # Distributed High-Performance Key-Value Database Engine (C)
-A staged Linux C17 systems programming project. Architecture, protocol, storage
-and replication contracts: [architecture](docs/architecture.md),
-[networking](docs/networking.md), [storage](docs/storage_engine.md),
-[replication](docs/replication.md), [benchmarking](docs/benchmarking.md).
-Current milestone: architecture only. Implementation and measured results follow.
+
+A modular systems programming project in C17, developed in independently tested
+milestones. Inspired by in-memory KV and log-structured storage architectures,
+not a clone of any existing product.
+
+**Implemented:** Phase 1, a volatile single-node engine. **Not implemented:** the
+Phase 2 persistent LSM/WAL, Phase 3 replication/cluster, and the full Phase 4
+profiling/failure campaign. Do not deploy this on untrusted networks.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  A[CLI / C benchmark] -->|TCP binary protocol| B[Listener]
+  B -->|eventfd bounded queues| C[epoll pthread workers]
+  C --> D[Command dispatcher]
+  D --> E[64-shard hash table]
+  E --> F[Aligned object pool]
+  E --> G[Sorted scan / arena]
+  D -. Planned .-> H[LSM + WAL + SSTables]
+  H -. Planned .-> I[Replication / hash ring]
+```
+
+Socket-affine workers own connection memory; sharded rwlocks protect storage.
+Binary framing is incremental and length checked, with scatter/gather I/O and
+backpressure. GET copies output before releasing its shard lock. SCAN acquires
+all shards in consistent lock order for a stable sorted snapshot. Phase 1
+operations are single-node, in-memory and linearizable; stats are approximate.
+
+## Build and run (Linux)
+
+Requirements: GCC or Clang with C17, pthreads, Linux epoll/eventfd/signalfd,
+Make, Python 3 for tests; optional CMake 3.16+.
+
+```sh
+make -j
+make test
+./build/distributed-db --config configs/node1.conf
+# In another terminal:
+./build/db-cli 127.0.0.1 7001
+```
+
+CMake alternative:
+```sh
+cmake -S . -B build-cmake -DCMAKE_BUILD_TYPE=Release
+cmake --build build-cmake -j
+ctest --test-dir build-cmake --output-on-failure
+```
+
+CLI example:
+```
+db> PUT username Alok
+OK
+db> GET username
+Alok
+db> EXISTS username
+1
+db> DELETE username
+OK
+db> GET username
+NOT_FOUND
+```
+
+## Commands
+| Command | Meaning |
+|---|---|
+| PUT key value | Insert/update (binary wire supports empty values) |
+| GET key | Retrieve value or NOT_FOUND |
+| DELETE key | Delete or NOT_FOUND |
+| SCAN start end | Inclusive sorted range (1 MiB limit, no pagination yet) |
+| EXISTS key | 1 or 0 |
+| COUNT | Exact live key count |
+| FLUSH | Remove all records |
+| PING | PONG |
+| INFO | Engine and durability mode |
+| STATS | Request, key, connection and pool metrics |
+| SAVE | UNSUPPORTED in Phase 1 |
+| REPLICATE | UNSUPPORTED in Phase 1 |
+
+Wire format and exact responses: [protocol](docs/networking.md). Interactive
+CLI accepts textual keys; binary clients use arbitrary byte strings.
+Node configs reserve fields for later phases. You can run three independent
+nodes on ports 7001–7003, but they are not a cluster and do not share data.
+
+## Tests and troubleshooting
+```sh
+make test
+make sanitize
+# Only if LeakSanitizer is blocked by the host environment:
+ASAN_OPTIONS=detect_leaks=0 make sanitize
+```
+Expected results and per-module implementation notes: [Phase 1 guide](docs/phase1.md).
+Port conflicts: edit config port; resource exhaustion: check file-descriptor
+limits; malformed headers: connection closed; large scans: narrow range.
+The server logs readiness/shutdown to stderr; SIGTERM/SIGINT closes all clients
+and joins workers. Phase 1 shutdown does not persist data.
+
+## Storage and replication roadmap
+[Architecture](docs/architecture.md) specifies WAL sequencing, fsync/rename
+order, recovery, ordered MemTable, indexed/Bloom-filter SSTables, and compaction.
+[Storage design](docs/storage_engine.md) and [replication design](docs/replication.md)
+detail the next milestones and the fixed-leader versus consensus distinction.
+There is no automatic election, durable replication or cluster consistency yet.
+
+## Reproduce benchmarks
+```sh
+./scripts/run_benchmarks.sh
+```
+Uses custom C timing clients, fresh stores, 3 repetitions per workload and
+concurrency, result JSON in `benchmarks/results.json`. See [methodology](docs/benchmarking.md).
+
+## Actual Phase 1 performance (measured, not targets)
+
+Run at 2026-12-14T17:14:08Z on AMD EPYC 9V74 80-Core Processor (9 logical CPUs available),
+Linux-6.18.64-x86_64-with-glibc2.41; cc (Debian 14.2.0-19) 14.2.0; Make default release: -O2 -g -std=c17 -pthread.
+Four server workers, IPv4 loopback, 13-byte keys, 64-byte values, 1 outstanding
+request per client, 1,500 timed operations/client, three randomized trials per
+cell (seed 2026), fresh server per trial. GET/DELETE/SCAN/mixed preload
+1,510 keys/client; PUT starts empty. SCAN returns ten 64-byte records.
+Mixed is 70% GET and 30% PUT. Each line is the median of trial-level metrics.
+Latency is round-trip microseconds. Max column is worst observation across trials.
+
+| Operation | Clients | Ops/s | Avg µs | P50 µs | P95 µs | P99 µs | Max µs | RSS KiB after run* |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| PUT | 1 | 35,982 | 27.7 | 25.2 | 37.1 | 75.0 | 3659.3 | 1,116 |
+| PUT | 4 | 105,103 | 33.3 | 29.8 | 53.7 | 97.5 | 6119.9 | 1,824 |
+| PUT | 16 | 228,923 | 55.7 | 44.5 | 124.6 | 236.6 | 6663.0 | 4,804 |
+| GET | 1 | 55,070 | 18.0 | 16.4 | 18.3 | 64.0 | 436.6 | 1,128 |
+| GET | 4 | 124,427 | 25.7 | 20.9 | 37.6 | 68.7 | 3968.1 | 1,848 |
+| GET | 16 | 298,627 | 45.1 | 36.8 | 86.8 | 137.5 | 3510.1 | 4,844 |
+| DELETE | 1 | 49,954 | 19.8 | 16.0 | 24.1 | 48.0 | 1686.5 | 1,128 |
+| DELETE | 4 | 156,986 | 24.4 | 21.3 | 36.6 | 58.7 | 901.6 | 1,852 |
+| DELETE | 16 | 283,904 | 42.0 | 35.1 | 92.5 | 139.0 | 4468.8 | 4,840 |
+| SCAN | 1 | 20,965 | 47.5 | 43.7 | 70.3 | 119.5 | 364.5 | 1,132 |
+| SCAN | 4 | 22,796 | 150.3 | 148.6 | 213.4 | 301.7 | 5291.4 | 1,876 |
+| SCAN | 16 | 3,990 | 3559.3 | 2981.5 | 6241.9 | 7306.5 | 27748.6 | 4,872 |
+| MIXED | 1 | 54,602 | 18.1 | 16.2 | 21.1 | 70.0 | 236.2 | 1,124 |
+| MIXED | 4 | 120,114 | 24.2 | 20.9 | 35.0 | 75.1 | 535.4 | 1,848 |
+| MIXED | 16 | 253,409 | 45.3 | 36.0 | 96.3 | 152.3 | 3977.3 | 4,836 |
+
+* RSS is a post-workload process snapshot, not peak or per-client memory.
+
+### I/O comparison — median operations/s
+
+| Workload | Clients | Vectored (writev) | Contiguous (copy + send) |
+|---|---:|---:|---:|
+| GET | 1 | 55,070 | 40,357 |
+| GET | 4 | 124,427 | 126,739 |
+| GET | 16 | 298,627 | 274,857 |
+| SCAN | 1 | 20,965 | 17,977 |
+| SCAN | 4 | 22,796 | 24,422 |
+| SCAN | 16 | 3,990 | 3,802 |
+
+Both modes use readv on request bodies. This compares response framing only;
+results are workload- and host-dependent, not proof of a zero-copy advantage.
+
+### Allocator comparison
+
+Single-threaded batches of 4,096 live 64-byte objects; 500 batches per trial;
+2,048,000 allocation/free pairs, initialize and read each object. Median of 3 trials.
+
+| Allocator | ns per alloc/free pair |
+|---|---:|
+| malloc | 11.34 |
+| pool | 14.98 |
+
+The pool pays mutex overhead even in this single-threaded case. Its reason
+for inclusion is bounded-slot reuse and observability, not an established speedup.
+Raw 63 network and 6 allocator trials: [results.json](benchmarks/results.json).
+The 1,000-connection functional test passed; this is separate from throughput.
+SCAN is expensive because it locks and visits every shard, then sorts results.
+Shared VM CPU scheduling and client CPU influence measurements; not production SLA.
+
+## Known limitations and future improvements
+
+- Volatile only: restart loses all data; SAVE and REPLICATE return UNSUPPORTED.
+- Fixed worker pool, bounded handoff and 4,096 active connections per worker;
+  no global dataset memory quota or per-client total request deadline.
+- IPv4 only, unauthenticated protocol, no TLS; localhost is the default.
+- SCAN global read locks and full search, no pagination; large scans can stall writes.
+- No lock-free queue: safe mutex/eventfd handoff was chosen deliberately.
+- ASan/UBSan passed with leak detection disabled; TSan core passed with the
+  unsupported deadlock checker disabled. No full race/leak proof. CMake, perf,
+  Valgrind and Clang unavailable in this environment. CI configuration not yet run.
+- Select a distribution license before publishing; LICENSE records that no grant
+  has been selected. See [roadmap](docs/architecture.md) for later milestones.

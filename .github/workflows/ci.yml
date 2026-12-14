@@ -1,0 +1,12 @@
+name: Linux C17
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make -j2 test
+      - run: make sanitize
+      - run: cmake -S . -B build-cmake -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build-cmake -j2
+      - run: ctest --test-dir build-cmake --output-on-failure

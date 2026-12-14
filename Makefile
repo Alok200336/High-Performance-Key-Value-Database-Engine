@@ -4,9 +4,30 @@ CPPFLAGS += -D_GNU_SOURCE -Iinclude
 CFLAGS ?= -O2 -g
 CFLAGS += -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread
 LDLIBS += -pthread
-.PHONY: all test clean
-all:
-	@echo "Architecture milestone: no executable yet"
-test: all
+CORE := src/network/protocol.c src/memory/allocator.c src/indexing/hash_table.c src/commands/commands.c
+SERVER := src/main.c src/server/server.c src/server/connection.c src/concurrency/thread_pool.c src/network/tcp.c src/utils/config.c
+CLIENT := src/network/client.c src/network/tcp.c src/network/protocol.c
+HEADERS := $(wildcard include/*.h)
+.PHONY: all test clean sanitize
+all: $(BUILD)/distributed-db $(BUILD)/db-cli
+$(BUILD):
+	mkdir -p $@
+$(BUILD)/distributed-db: $(CORE) $(SERVER) $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CORE) $(SERVER) -o $@ $(LDFLAGS) $(LDLIBS)
+$(BUILD)/db-cli: $(CLIENT) $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CLIENT) -o $@ $(LDFLAGS) $(LDLIBS)
+$(BUILD)/unit: tests/unit/test_core.c $(CORE) $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/unit/test_core.c $(CORE) -o $@ $(LDFLAGS) $(LDLIBS)
+test: all $(BUILD)/unit
+	$(BUILD)/unit
+	python3 tests/integration/test_server.py $(BUILD)/distributed-db $(BUILD)/db-cli
+sanitize:
+	$(MAKE) BUILD=build-san CFLAGS="-O1 -g -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie" LDFLAGS="-fsanitize=address,undefined -no-pie" test
 clean:
 	rm -rf $(BUILD)
+.PHONY: benchmarks
+benchmarks: $(BUILD)/db-bench $(BUILD)/allocator-bench
+$(BUILD)/db-bench: benchmarks/benchmark.c src/network/tcp.c src/network/protocol.c $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) benchmarks/benchmark.c src/network/tcp.c src/network/protocol.c -o $@ $(LDFLAGS) $(LDLIBS)
+$(BUILD)/allocator-bench: benchmarks/allocator_bench.c src/memory/allocator.c $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) benchmarks/allocator_bench.c src/memory/allocator.c -o $@ $(LDFLAGS) $(LDLIBS)
