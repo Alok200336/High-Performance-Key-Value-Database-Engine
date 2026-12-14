@@ -1,0 +1,6 @@
+/build*/
+/data/
+/*.log
+*.gcda
+*.gcno
+__pycache__/
